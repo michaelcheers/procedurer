@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Procedure reference</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, sans-serif;
+    background: #f5f3ee;
+    color: #1a1a1a;
+    min-height: 100vh;
+    padding: 40px 20px;
+  }
+  .container { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 28px; }
+  label { display: block; font-size: 13px; color: #6b6b6b; margin-bottom: 6px; }
+  select, input, textarea {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 14px;
+    border: 1px solid #d7d4cc;
+    border-radius: 8px;
+    background: #fff;
+    color: #1a1a1a;
+    font-family: inherit;
+  }
+  textarea { resize: vertical; margin-bottom: 12px; }
+  textarea.mono, .msg { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+  select { margin-bottom: 24px; }
+  .card {
+    background: #fff;
+    border: 1px solid #e5e2d9;
+    border-radius: 12px;
+    padding: 18px 22px;
+    margin-bottom: 16px;
+  }
+  .form-card {
+    background: #fafaf7;
+    border: 1px solid #e5e2d9;
+    border-radius: 12px;
+    padding: 18px 22px;
+    margin-bottom: 16px;
+  }
+  .muted { font-size: 13px; color: #6b6b6b; margin-bottom: 10px; }
+  .msg { font-size: 14px; line-height: 1.6; white-space: pre-wrap; margin-bottom: 14px; }
+  .scenario-text { font-size: 15px; line-height: 1.5; margin-bottom: 14px; color: #333; }
+  button {
+    padding: 7px 14px;
+    font-size: 13px;
+    font-family: inherit;
+    background: #fff;
+    border: 1px solid #c9c5ba;
+    border-radius: 8px;
+    cursor: pointer;
+    color: #1a1a1a;
+  }
+  button:hover { background: #f5f3ee; }
+  button.primary { background: #1a1a1a; color: #fff; border-color: #1a1a1a; }
+  button.primary:hover { background: #333; }
+  button.danger:hover { background: #fef2f2; border-color: #c44; color: #c44; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .empty { color: #999; font-size: 14px; padding: 16px 0; }
+  .status { font-size: 12px; color: #6b6b6b; margin-top: 10px; min-height: 16px; }
+  .hide { display: none; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1a1a1a; color: #e8e6e0; }
+    select, input, textarea {
+      background: #2a2a2a; color: #e8e6e0; border-color: #3a3a3a;
+    }
+    .card { background: #242424; border-color: #3a3a3a; }
+    .form-card { background: #1f1f1f; border-color: #3a3a3a; }
+    .scenario-text { color: #c8c6c0; }
+    .muted { color: #999; }
+    button { background: #2a2a2a; color: #e8e6e0; border-color: #444; }
+    button:hover { background: #333; }
+    button.primary { background: #e8e6e0; color: #1a1a1a; border-color: #e8e6e0; }
+    button.primary:hover { background: #fff; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Procedure reference</h1>
+
+  <label for="select">What's the scenario?</label>
+  <select id="select"><option value="">— Select a scenario —</option></select>
+
+  <div id="card" class="card hide">
+    <div class="muted">Scenario</div>
+    <div id="scenario-text" class="scenario-text"></div>
+    <div class="muted">Message to send</div>
+    <div id="message-text" class="msg"></div>
+    <div class="row">
+      <button class="primary" id="copy-btn">Copy message</button>
+      <button id="edit-btn">Edit</button>
+      <button class="danger" id="delete-btn">Delete</button>
+    </div>
+  </div>
+
+  <div id="empty" class="empty hide">No procedure selected.</div>
+
+  <div class="row" style="margin: 16px 0;">
+    <button id="add-btn">+ Add procedure</button>
+    <button id="export-btn">Export JSON</button>
+    <button id="import-btn">Import JSON</button>
+    <input type="file" id="import-file" accept="application/json" class="hide">
+  </div>
+
+  <div id="form" class="form-card hide">
+    <div class="muted" id="form-title">New procedure</div>
+    <label>Scenario</label>
+    <textarea id="in-scenario" rows="2" placeholder="When X happens…"></textarea>
+    <label>Message to send</label>
+    <textarea id="in-message" class="mono" rows="5" placeholder="Don't fix anything yet. Show me…"></textarea>
+    <div class="row">
+      <button class="primary" id="save-btn">Save</button>
+      <button id="cancel-btn">Cancel</button>
+    </div>
+  </div>
+
+  <div id="status" class="status"></div>
+</div>
+
+<script>
+(function() {
+  const STORAGE_KEY = 'procedure-reference-v1';
+  let procedures = {};
+  let currentKey = null;
+  let editingKey = null;
+
+  const $ = (id) => document.getElementById(id);
+  const select = $('select');
+  const card = $('card');
+  const scenarioText = $('scenario-text');
+  const messageText = $('message-text');
+  const empty = $('empty');
+  const form = $('form');
+  const formTitle = $('form-title');
+  const inScenario = $('in-scenario');
+  const inMessage = $('in-message');
+  const status = $('status');
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      procedures = raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      procedures = {};
+    }
+    if (Object.keys(procedures).length === 0) {
+      procedures['seed-swarm-reimpl'] = {
+        scenario: 'Swarm reimplemented something that already worked, and the new version does not work.',
+        message: "Don't fix anything yet. Show me a diff between the new implementation and the existing equivalent logic, and explain what the new one does differently. Don't modify code."
+      };
+      save();
+    }
+    render();
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(procedures));
+    } catch (e) {
+      flash('Save failed: ' + e.message);
+    }
+  }
+
+  function flash(msg, ms) {
+    status.textContent = msg;
+    setTimeout(() => { if (status.textContent === msg) status.textContent = ''; }, ms || 2000);
+  }
+
+  function truncate(s, n) { return s.length > n ? s.slice(0, n) + '…' : s; }
+
+  function render() {
+    select.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = '— Select a scenario —';
+    select.appendChild(placeholder);
+    const keys = Object.keys(procedures).sort((a, b) =>
+      procedures[a].scenario.localeCompare(procedures[b].scenario)
+    );
+    for (const k of keys) {
+      const opt = document.createElement('option');
+      opt.value = k;
+      opt.textContent = truncate(procedures[k].scenario, 100);
+      select.appendChild(opt);
+    }
+    if (currentKey && procedures[currentKey]) {
+      select.value = currentKey;
+      scenarioText.textContent = procedures[currentKey].scenario;
+      messageText.textContent = procedures[currentKey].message;
+      card.classList.remove('hide');
+      empty.classList.add('hide');
+    } else {
+      card.classList.add('hide');
+      empty.classList.toggle('hide', keys.length === 0);
+    }
+  }
+
+  function openForm(key) {
+    editingKey = key || null;
+    if (key && procedures[key]) {
+      formTitle.textContent = 'Edit procedure';
+      inScenario.value = procedures[key].scenario;
+      inMessage.value = procedures[key].message;
+    } else {
+      formTitle.textContent = 'New procedure';
+      inScenario.value = '';
+      inMessage.value = '';
+    }
+    form.classList.remove('hide');
+    inScenario.focus();
+  }
+
+  function closeForm() {
+    form.classList.add('hide');
+    editingKey = null;
+    inScenario.value = '';
+    inMessage.value = '';
+  }
+
+  select.addEventListener('change', (e) => {
+    currentKey = e.target.value || null;
+    render();
+  });
+
+  $('copy-btn').addEventListener('click', async () => {
+    if (!currentKey) return;
+    try {
+      await navigator.clipboard.writeText(procedures[currentKey].message);
+      flash('Copied');
+    } catch (e) {
+      flash('Copy failed');
+    }
+  });
+
+  $('edit-btn').addEventListener('click', () => {
+    if (!currentKey) return;
+    openForm(currentKey);
+  });
+
+  $('delete-btn').addEventListener('click', () => {
+    if (!currentKey) return;
+    if (!confirm('Delete this procedure?')) return;
+    delete procedures[currentKey];
+    currentKey = null;
+    save();
+    render();
+    flash('Deleted');
+  });
+
+  $('add-btn').addEventListener('click', () => openForm(null));
+  $('cancel-btn').addEventListener('click', closeForm);
+
+  $('save-btn').addEventListener('click', () => {
+    const s = inScenario.value.trim();
+    const m = inMessage.value.trim();
+    if (!s || !m) { flash('Both fields required'); return; }
+    const key = editingKey || ('proc-' + Date.now());
+    procedures[key] = { scenario: s, message: m };
+    save();
+    currentKey = key;
+    closeForm();
+    render();
+    flash(editingKey ? 'Updated' : 'Added');
+  });
+
+  $('export-btn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(procedures, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'procedures.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  $('import-btn').addEventListener('click', () => $('import-file').click());
+  $('import-file').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid format');
+        Object.assign(procedures, data);
+        save();
+        render();
+        flash('Imported ' + Object.keys(data).length + ' procedures');
+      } catch (err) {
+        flash('Import failed: ' + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>
